@@ -1,14 +1,24 @@
 import numpy as np
 
 from src.business.boundary import calibrate
-from src.business.features import groups, matrix
+from src.business.features import FEATURES, groups, matrix
+from src.business.handoff import enrich
 from src.business.recommendations import disposition
+from src.business.uncertainty import snapshot
 
 
-def analyze(rows, parameter):
+def point_predictions(rows, parameter):
+    """Fit on reference, score pending, and return the model snapshot.
+
+    Nothing here depends on the bench error table; the table only widens the
+    per-reading box used later to bound the score.
+    """
     reference, validation, pending = groups(rows)
-    scaler, model, threshold, validation_scores = calibrate(matrix(reference), matrix(validation), parameter)
-    standardized = scaler.transform(matrix(pending))
+    scaler, model, threshold, validation_scores = calibrate(
+        matrix(reference), matrix(validation), parameter,
+    )
+    readings = matrix(pending)
+    standardized = scaler.transform(readings)
     scores = model.decision_function(standardized)
     report = []
     for row, score, z in zip(pending, scores, standardized, strict=True):
@@ -23,6 +33,7 @@ def analyze(rows, parameter):
     return {
         "rows": report,
         "threshold": round(threshold, 6),
+        "calibration": snapshot(scaler, model, threshold),
         "metrics": [
             {"label": "正常参考件", "value": len(reference)},
             {"label": "独立正常留出件", "value": len(validation)},
@@ -30,4 +41,20 @@ def analyze(rows, parameter):
             {"label": "支持向量", "value": int(model.support_.size)},
             {"label": "阈值", "value": round(threshold, 6)},
         ],
+    }
+
+
+def analyze(rows, parameter, error_table):
+    """Full analysis: point scores plus the release verdict for one error table."""
+    result = point_predictions(rows, parameter)
+    _, _, pending = groups(rows)
+    readings = matrix([{key: row[key] for key in FEATURES} for row in pending])
+    ordered = {row["sample_id"]: row for row in result["rows"]}
+    base = [ordered[row["sample_id"]] for row in pending]
+    enriched = enrich(base, readings, result["calibration"], error_table)
+    return {
+        **result,
+        "rows": enriched["rows"],
+        "error_table": enriched["error_table"],
+        "batches": enriched["batches"],
     }

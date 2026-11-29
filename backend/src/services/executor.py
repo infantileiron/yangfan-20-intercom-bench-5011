@@ -12,6 +12,7 @@ from src.constants.workflow import Stage
 from src.models.base import new_id, utcnow
 from src.models.dataset import Dataset
 from src.models.run import Run
+from src.services import error_tables
 from src.services.audit import record
 from src.services.exports import result_keys
 from src.utils.csv_data import render_csv
@@ -46,16 +47,31 @@ def claim():
         return run.id, run.lease, run.parameter, dataset.rows
 
 
+def active_error_table():
+    """Snapshot the error table in force when this computation starts."""
+    with Session.begin() as db:
+        table = error_tables.current(db)
+        return {
+            "version": table.version,
+            "label": table.label,
+            "tolerances": table.tolerances,
+        }
+
+
 def verify_result(result):
     if not result["rows"]:
         raise ValueError("当前参数没有得到可交接的结果。请检查数据并调整参数。")
     samples = set()
     chart = PROFILE["chart"]["key"]
+    keys = set(result_keys())
     for row in result["rows"]:
-        if not set(result_keys()).issubset(row) or row["sample_id"] in samples:
+        if not keys.issubset(row) or row["sample_id"] in samples:
             raise ValueError("算法结果包含重复样本或缺少导出列。")
         if not isinstance(row[chart], (float, int)) or not math.isfinite(row[chart]):
             raise ValueError("算法结果包含无效的图表数值。")
+        for bound in ("score_lower", "score_upper"):
+            if not isinstance(row[bound], (float, int)) or not math.isfinite(row[bound]):
+                raise ValueError("算法结果包含无效的分数量程。")
         samples.add(row["sample_id"])
     json.dumps(result, ensure_ascii=False, allow_nan=False)
     return result
@@ -67,11 +83,11 @@ def execute(job):
     result = None
     error = None
     try:
-        result = verify_result(analyze(rows, parameter))
+        result = verify_result(analyze(rows, parameter, active_error_table()))
         artifact = f"{run_id}-{lease}.csv"
         path = ARTIFACTS / artifact
         temporary = path.with_suffix(".tmp")
-        temporary.write_text("\ufeff" + render_csv(result["rows"], result_keys(), protect=True), encoding="utf-8")
+        temporary.write_text("﻿" + render_csv(result["rows"], result_keys(), protect=True), encoding="utf-8")
         temporary.replace(path)
     except ValueError as exc:
         error = str(exc)

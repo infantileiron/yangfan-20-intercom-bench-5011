@@ -3,9 +3,12 @@ from fastapi.responses import FileResponse, Response
 
 from src.business.profile import PROFILE
 from src.config.settings import ARTIFACTS, Session
-from src.constants.workflow import Decision
 from src.services import reviews, runs
 from src.utils.csv_data import render_csv
+
+# Columns pinned onto the release sheet so the applied error table and score
+# limits are always visible next to every released sample.
+PINNED = ("error_table_version", "error_table_label", "score_threshold")
 
 
 def result_keys():
@@ -25,18 +28,18 @@ def download(run_id):
 
 def signed_download(run_id):
     with Session() as db:
-        run = runs.require(db, run_id)
-        review = reviews.lookup(db, run_id)
-        if review is None or review.decision != Decision.APPROVE.value:
+        runs.require(db, run_id)
+        sheet = reviews.handoff(db, run_id)
+        if sheet is None:
             raise HTTPException(409, "复核员签发后才能下载交接单。")
-        selected = set(review.samples)
         rows = [
-            {**row, "reviewer": review.reviewer, "review_note": review.note}
-            for row in run.result["rows"] if row["sample_id"] in selected
+            {**row, "error_table_version": sheet.error_table_version,
+             "error_table_label": sheet.error_table_label, "score_threshold": sheet.threshold}
+            for row in sheet.rows
         ]
-        contents = render_csv(rows, result_keys() + ["reviewer", "review_note"], protect=True)
+        contents = render_csv(rows, result_keys() + ["reviewer", "review_note", *PINNED], protect=True)
         return Response(
-            "\ufeff" + contents,
+            "﻿" + contents,
             media_type="text/csv",
             headers={"Content-Disposition": f'attachment; filename="{run_id}-handoff.csv"'},
         )

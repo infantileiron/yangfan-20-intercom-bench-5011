@@ -26,6 +26,20 @@ class RunRequest(Request):
     parameter: FiniteFloat
 
 
+Tolerance = Annotated[float, Field(ge=0, le=600)]
+
+
+class ToleranceBand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    low: Tolerance
+    high: Tolerance
+
+
+class ErrorTableUpdate(Request):
+    label: Name
+    tolerances: dict[str, ToleranceBand]
+
+
 class ReviewRequest(Request):
     decision: Decision
     samples: Annotated[list[Annotated[str, StringConstraints(min_length=1, max_length=120)]], Field(max_length=500)]

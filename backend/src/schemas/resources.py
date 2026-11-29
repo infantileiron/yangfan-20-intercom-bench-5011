@@ -35,5 +35,18 @@ def review_view(review):
     }
 
 
+def handoff_view(sheet):
+    return {
+        "id": sheet.id, "run_id": sheet.run_id,
+        "error_table": {
+            "id": sheet.error_table_id, "version": sheet.error_table_version,
+            "label": sheet.error_table_label,
+        },
+        "threshold": sheet.threshold, "rows": sheet.rows,
+        "reviewer": sheet.reviewer, "note": sheet.note,
+        "created_at": utc(sheet.created_at),
+    }
+
+
 def audit_view(event):
     return {"actor": event.actor, "action": event.action, "subject": event.subject, "created_at": utc(event.created_at)}

@@ -7,14 +7,16 @@
   "upstream": "读入相同工作台与负载条件下的正常参考件、独立正常留出件和本批待检件的 CSV。",
   "downstream": "交接接头编号、异常程度和复检台架。现场复测仍需确认故障，模型不定位电路根因。",
   "algorithm": "RobustScaler + RBF 单类 SVM 与独立留出经验尾阈值",
-  "method": "只在正常参考件上拟合每通道的中位数/IQR 及 RBF 单类边界。独立正常留出组用于从决策函数低尾分位取阈值。待检件分数低于此阈值进入返检，再用相对正常参考的最大绝对稳健偏差分派台架。分数代表正常参考相似程度，通道归因是台架分派线索。参考样本不足、常量通道或缺待检记录时终止。",
+  "method": "只在正常参考件上拟合每通道的中位数/IQR 及 RBF 单类边界。独立正常留出组用于从决策函数低尾分位取阈值。待检件分数低于此阈值进入返检，再用相对正常参考的最大绝对稳健偏差分派台架。分数代表正常参考相似程度，通道归因是台架分派线索。按误差表逐通道把读数展开成容差盒，利用 RBF 核在各支持向量上的最远/最近距离给出分数的上下界；整个容差范围内分数都不低于返检线才判可放行，全部低于判返检，跨越返检线则标待复测。大批量按批处理，每批限时十秒，超时批次整批标待复测。参考样本不足、常量通道或缺待检记录时终止。",
+  "algorithm_detail": "分数下界取每个支持向量在容差盒内的最大核值（正权重项）与最小核值（负权重项）之和，上界反之；各支持向量的极值点不必重合，故边界保守但不漏报。",
+  "release_rule": "下界不低于返检阈值=可放行；上界低于阈值=返检；其余=待复测。签发时以签发当刻生效的误差表重新判定，只有可放行的接头允许签发，其余须标待复测。",
   "seed_name": "弦线_IC-B26_对讲台架记录.csv",
   "scenario": [
     "08:40 返库员交来弦线_IC-B26_对讲台架记录.csv。",
     "08:50 分析员核对 110 条正常参考和 40 条独立留出，并确认 8 件待检接头。",
     "09:05 提交正常低尾百分位 10 的计算单。",
-    "09:10 查 IC-P01 的屏蔽偏差和 IC-P03 的触点偏差，IC-P02 保留常规检查。",
-    "09:15 下载全部接头评分和对应台架，复核员对屏蔽返检件签发交接。",
+    "09:10 查 IC-P01 的屏蔽偏差和 IC-P03 的触点偏差，IC-P08 分数贴着返检线等复测。",
+    "09:15 下载全部接头评分与分数上下界，复核员只对已证实可放行的接头签发交接。",
     "09:25 台架工程师按已签发接头编号重测并补记实际故障。"
   ],
   "columns": [
@@ -29,18 +31,27 @@
   "parameter": {"key": "tail_percent", "label": "正常留出低尾百分位", "default": 10, "min": 2, "max": 25, "step": 1},
   "result_columns": [
     {"key": "sample_id", "label": "接头"}, {"key": "batch", "label": "批次"},
-    {"key": "score", "label": "模型分数"}, {"key": "margin", "label": "距返检阈值"},
-    {"key": "status", "label": "状态"}, {"key": "channel", "label": "优先复检通道"},
+    {"key": "score", "label": "模型分数"}, {"key": "score_lower", "label": "分数下界"},
+    {"key": "score_upper", "label": "分数上界"}, {"key": "margin", "label": "距返检阈值"},
+    {"key": "status", "label": "状态"}, {"key": "release_status", "label": "放行判定"},
+    {"key": "channel", "label": "优先复检通道"},
     {"key": "robust_deviation", "label": "通道稳健偏差"}, {"key": "decision", "label": "分派"}
   ],
+  "error_table": {
+    "title": "台架误差表",
+    "fields": ["low", "high"],
+    "labels": {"low": "向下容差", "high": "向上容差"}
+  },
+  "release": {"statuses": ["released", "retest", "unproven"], "chunk_size": 256, "budget_seconds": 10},
   "chart": {"key": "margin", "label": "距返检阈值的分数"},
   "verification": {
     "path": "/api/domain/bench-routing/{run_id}",
     "assertions": [
       {"sample_id": "IC-P01", "key": "decision", "value": "屏蔽连续性返检"},
-      {"sample_id": "IC-P02", "key": "status", "value": "routine"},
+      {"sample_id": "IC-P02", "key": "release_status", "value": "released"},
       {"sample_id": "IC-P03", "key": "status", "value": "flagged"},
-      {"sample_id": "IC-P03", "key": "channel", "value": "contact_milliohm"}
+      {"sample_id": "IC-P03", "key": "channel", "value": "contact_milliohm"},
+      {"sample_id": "IC-P08", "key": "release_status", "value": "unproven"}
     ]
   }
 }

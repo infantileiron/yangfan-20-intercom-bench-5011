@@ -9,6 +9,7 @@ from src.config.settings import Session, engine
 from src.constants.workflow import Role
 from src.models.account import Account
 from src.models.dataset import Dataset
+from src.services import error_tables
 from src.services.datasets import save_in
 from src.utils.csv_data import parse_csv, render_csv
 from src.utils.passwords import hash_password
@@ -25,11 +26,13 @@ def seed():
             if db.get(Account, email) is None:
                 db.add(Account(email=email, role=role.value, password_hash=hash_password(PASSWORD)))
         db.flush()
+        table, table_created = error_tables.ensure_default(db)
         item, created = save_in(db, PROFILE["seed_name"], rows, "seed", audit=False)
         return {
             "accounts": db.scalar(select(func.count()).select_from(Account)),
             "datasets": db.scalar(select(func.count()).select_from(Dataset)),
             "rows": len(item.rows), "checksum": item.checksum, "created": created,
+            "error_table": {"version": table.version, "created": table_created},
         }
 
 
